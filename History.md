@@ -1,5 +1,9 @@
 # Liquid Change Log
 
+## Unreleased
+
+* Allow a condition on the right-hand side of `assign`, so `{% assign is_expensive = product.price > 100 %}` assigns the boolean result instead of silently assigning `product.price` (lax) or raising (strict2) [Billy Noyes]
+
 ## 5.13.0
 
 * Add TruffleRuby in CI [Benoit Daloze]
