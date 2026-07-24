@@ -22,6 +22,13 @@ module Liquid
 
     Syntax = /(#{VariableSignature}+)\s*=\s*(.*)\s*/om
 
+    # Cheap check for whether the RHS is worth parsing as a condition.
+    ConditionHint = /[<>=!]|\b(?:and|or|contains)\b/
+
+    # A complete lax comparison, with operands on both sides. Incomplete ones
+    # (e.g. `false >`) stay lax-tolerant rather than becoming a condition.
+    LaxComparison = /\A\s*#{QuotedFragment}\s+(?:==|!=|<>|<=|>=|<|>|contains)\s+#{QuotedFragment}\s*\z/o
+
     # @api private
     def self.raise_syntax_error(parse_context)
       raise Liquid::SyntaxError, parse_context.locale.t('errors.syntax.assign')
@@ -37,7 +44,7 @@ module Liquid
     def lax_parse(markup)
       if markup =~ Syntax
         @to   = Regexp.last_match(1)
-        @from = Variable.new(Regexp.last_match(2), parse_context)
+        @from = parse_from(Regexp.last_match(2), strict2: false)
       else
         self.class.raise_syntax_error(parse_context)
       end
@@ -59,7 +66,7 @@ module Liquid
       @to = p.consume(:id)
       p.consume(:end_of_string)
 
-      @from = Variable.new(rhs, parse_context)
+      @from = parse_from(rhs, strict2: true)
     end
 
     def render_to_output_buffer(context, output)
@@ -74,6 +81,41 @@ module Liquid
     end
 
     private
+
+    # The RHS is normally a Variable; a condition such as `b > c` assigns the
+    # boolean result. Anything not unambiguously a condition falls back to
+    # Variable, leaving plain and filtered assignments unchanged.
+    def parse_from(markup, strict2:)
+      return Variable.new(markup, parse_context) unless condition_rhs?(markup, strict2: strict2)
+
+      condition = parse_condition(markup, strict2: strict2)
+      if condition && (condition.operator || condition.child_condition)
+        ConditionalExpression.new(condition)
+      else
+        Variable.new(markup, parse_context)
+      end
+    end
+
+    # In lax mode a condition must be a complete comparison or boolean chain;
+    # strict2 leaves the incomplete-input check to the tokenizer.
+    def condition_rhs?(markup, strict2:)
+      return false unless ConditionHint.match?(markup)
+      return true if strict2
+
+      LaxComparison.match?(markup) || markup.scan(ConditionParser::EXPRESSIONS_AND_OPERATORS).length > 1
+    end
+
+    def parse_condition(markup, strict2:)
+      if strict2
+        ConditionParser.parse_strict(@parse_context.new_parser(markup), parse_context)
+      else
+        ConditionParser.lax_parse(markup, parse_context)
+      end
+    rescue SyntaxError
+      # Not a well-formed condition; fall back to treating the RHS as a
+      # Variable, which reproduces the pre-existing behaviour exactly.
+      nil
+    end
 
     def assign_score_of(val)
       if val.instance_of?(String)
