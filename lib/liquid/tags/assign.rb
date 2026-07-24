@@ -96,13 +96,18 @@ module Liquid
       end
     end
 
-    # In lax mode a condition must be a complete comparison or boolean chain;
-    # strict2 leaves the incomplete-input check to the tokenizer.
+    # In lax mode a condition must be a complete comparison or boolean chain
+    # with no filter; strict2 leaves the incomplete-input check to the tokenizer.
     def condition_rhs?(markup, strict2:)
       return false unless ConditionHint.match?(markup)
       return true if strict2
+      return false if filtered?(markup)
 
       LaxComparison.match?(markup) || markup.scan(ConditionParser::EXPRESSIONS_AND_OPERATORS).length > 1
+    end
+
+    def filtered?(markup)
+      markup.gsub(QuotedString, "").include?("|")
     end
 
     def parse_condition(markup, strict2:)

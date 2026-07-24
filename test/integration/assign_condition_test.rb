@@ -95,6 +95,20 @@ class AssignConditionTest < Minitest::Test
     assert_all_modes(">y", "{% assign x = a | prepend: '>' %}{{ x }}", "a" => "y")
   end
 
+  def test_filtered_rhs_is_never_treated_as_a_condition
+    # A filter pipe means a filtered assignment: lax applies the filter to the
+    # leading variable, strict/strict2 reject the shape, as before the feature.
+    ["a or b | upcase", "a > b | upcase"].each do |rhs|
+      assert_template_result("HI", "{% assign x = #{rhs} %}{{ x }}", { "a" => "hi" }, error_mode: :lax)
+
+      [:strict, :strict2].each do |mode|
+        assert_raises(Liquid::SyntaxError, "error_mode: #{mode}, rhs: #{rhs}") do
+          Liquid::Template.parse("{% assign x = #{rhs} %}", error_mode: mode)
+        end
+      end
+    end
+  end
+
   def test_quoted_string_with_operator_is_not_a_condition
     assert_all_modes("a > b", "{% assign x = 'a > b' %}{{ x }}")
     assert_all_modes("cats and dogs", "{% assign x = 'cats and dogs' %}{{ x }}")
